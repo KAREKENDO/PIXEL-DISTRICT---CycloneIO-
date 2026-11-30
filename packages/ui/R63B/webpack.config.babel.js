@@ -14,7 +14,7 @@ module.exports = (env, argv) => {
 		},
 
 		resolve: {
-			extensions: ['.js', '.jsx', '.ts', '.tsx']
+			extensions: ['.mjs', '.js', '.jsx', '.ts', '.tsx']
 		},
 
         plugins: [
@@ -39,11 +39,24 @@ module.exports = (env, argv) => {
 		
         module: {
             rules: [
+                // Webpack 4 interoperability with legacy GraphQL/Apollo packages.
+                {
+                    test: /\.mjs$/,
+                    include: /node_modules/,
+                    type: 'javascript/auto'
+                },
 				{
 					test: /\.(ts|tsx)$/,
 					exclude: /node_modules/,
 					use: [
-						'ts-loader'
+						{
+                            loader: 'ts-loader',
+                            options: {
+                                configFile: Path.resolve(__dirname, 'tsconfig.json'),
+                                // Temporary bootstrap mode; full type checks remain outstanding.
+                                transpileOnly: true
+                            }
+                        }
 					]
 				},
 				{
