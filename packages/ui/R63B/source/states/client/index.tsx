@@ -44,26 +44,22 @@ export default class Client extends Component<any, ClientState>
 
 
 		this.Socket = props.socket
-		this.Socket.emit('requestHotelView')
-		this.Socket.on('renderHotelView', () => {
-			// this.tmp = <Alert
-			// 	title='Message from Cyclone Hotel'
-			// 	message='This is a text message, except that it is a very long text message even so that it takes a few lines, which is pretty surprising because its our very first element, so Enjoy!'
-			// 	author='EZ-C'
-			// />
-			this.setState({ connected: true })
-		})
-
-		this.Socket.emit('getRoom', 'cjy1pitya00ik0772bhv2sglx');
-		this.Socket.on('setRoom', (data: any) => {
-			console.log(data)
-		})
-
-		this.state = {
-			loaded: true
-		}
+		this.state = { loaded: true, connected: false }
 	}
-
+	private requestHotel = () => this.Socket.emit('requestHotelView')
+	private hotelReady = () => this.setState({ connected: true })
+	private hotelDisconnected = () => this.setState({ connected: false })
+	public componentDidMount() {
+		this.Socket.on('renderHotelView', this.hotelReady)
+		this.Socket.on('connect', this.requestHotel)
+		this.Socket.on('disconnect', this.hotelDisconnected)
+		if (this.Socket.connected) this.requestHotel()
+	}
+	public componentWillUnmount() {
+		this.Socket.removeListener('renderHotelView', this.hotelReady)
+		this.Socket.removeListener('connect', this.requestHotel)
+		this.Socket.removeListener('disconnect', this.hotelDisconnected)
+	}
 	render() {
 		if(this.state.connected) 
 		{
@@ -176,7 +172,7 @@ export default class Client extends Component<any, ClientState>
 
 		} else {
 			return(
-				<div>It doesn't works or its loading idk</div> 
+				<div>Connecting to Cyclone Hotel...</div> 
 			)
 		}
 

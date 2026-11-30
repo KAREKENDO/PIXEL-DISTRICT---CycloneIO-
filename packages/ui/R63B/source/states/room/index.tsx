@@ -80,13 +80,13 @@ export default class Room extends Component<any, any> {
 
 				<div className='room' id='game'></div>
 
-				<Moderation />
+				<div style={{position:'absolute',top:55,left:12,color:'#eee',background:'#333',padding:'8px',fontSize:12}}>Local preview · Click a floor tile to walk</div>
 				<Chatbox
 					socket={this.Socket}
 				/>
 
 				<div className="click-infos">
-					<UserInfos />
+					{/* Account profile requires a real user session. */}
 				</div>
 
 				{/* <ClickActions

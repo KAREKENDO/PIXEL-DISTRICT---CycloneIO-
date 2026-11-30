@@ -90,6 +90,26 @@ jobs:
                 console.log('ROOM GEOMETRY PIXELS:', JSON.stringify(counts));
                 if (counts.floor < 15000 || counts.wall < 5000) throw new Error('Expected visible room floor and walls, got ' + JSON.stringify(counts));
                 console.log('PASS: room canvas contains substantial rendered floor and wall geometry');
+                const canvasElement = page.locator('#game canvas');
+                await page.waitForFunction(() => document.querySelector('#game canvas')?.dataset.guestTile === '3,3');
+                // Use the actual rendered camera projection: room bounds span x=-224..320+64 and y=-100..304.
+                // Search nearby floor pixels, then click a point on the real canvas and assert tile movement.
+                const box = await canvasElement.boundingBox();
+                const oldTile = await canvasElement.getAttribute('data-guest-tile');
+                let moved = false;
+                for (const [dx,dy] of [[96,48],[-96,48],[64,80],[0,96],[128,64]]) {
+                  await page.mouse.click(box.x+box.width/2+dx, box.y+box.height/2+dy);
+                  try {
+                    await page.waitForFunction(old => {
+                      const el = document.querySelector('#game canvas');
+                      return el && el.dataset.guestTile !== old && el.dataset.guestMoving === 'false';
+                    }, oldTile, {timeout: 3500});
+                    moved = true; break;
+                  } catch (_) {}
+                }
+                if (!moved) throw new Error('Guest did not move after clicking floor');
+                console.log('PASS: real mouse click moved guest from', oldTile, 'to', await canvasElement.getAttribute('data-guest-tile'));
+                if (errors.length) throw new Error(errors.join('\n'));
               } finally {
                 console.log('ROOM PAGE ERRORS:', JSON.stringify(errors));
                 await page.screenshot({path: 'cyclone-room.png'});

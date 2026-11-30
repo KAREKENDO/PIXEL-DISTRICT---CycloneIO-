@@ -40,7 +40,7 @@ class Toolbar extends Component<any, any, any> {
     }
 
     toHotelView() {
-        this.setState({ toHotelView: true })
+        window.location.assign('/hotel')
     }
 
     toGameCenter() {
@@ -65,7 +65,7 @@ class Toolbar extends Component<any, any, any> {
                         {this.state.isActionsOpen ?
                             (!this.props.isClient ? <span className="icon icon-house"></span> : <span className="icon icon-habbo" onClick={this.toHotelView.bind(this)}></span>)
                         : null}
-                        {this.state.isActionsOpen && <span className="icon icon-rooms"></span>} 
+                        {this.state.isActionsOpen && <span className="icon icon-rooms" role="button" tabIndex={0} aria-label="Enter preview room" title="Enter preview room" onClick={() => { if (!this.props.isClient) window.location.assign('/inroom') }} onKeyDown={e => { if (e.key === 'Enter' && !this.props.isClient) window.location.assign('/inroom') }}></span>} 
 						
 						{this.props.isGameCenter ? 
 							null

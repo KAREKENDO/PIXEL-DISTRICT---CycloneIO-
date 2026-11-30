@@ -8,6 +8,7 @@ import RoomContainer from './containers/RoomContainer'
 import RoomAssetsManager from '../assets/rooms/RoomAssetsManager'
 import IAssetsManager from '../assets/IAssetsManager'
 import Habbo from '../Habbo'
+import GuestAvatar from './players/GuestAvatar'
 
 export default class Room extends RoomScene {
 	private readonly id: string
@@ -57,6 +58,10 @@ export default class Room extends RoomScene {
 		this.roomContainer = new RoomContainer(this)
 
 		this.addChild(this.roomContainer)
+		const guest = new GuestAvatar(this, this.game.application.view)
+		this.roomContainer.addChild(guest)
+		this.roomContainer.tilesContainer.on('tileSelected', (p) => guest.walkTo(p))
+		this.game.application.ticker.add((delta) => guest.tick(delta))
 	}
 
 	private centerCamera() {

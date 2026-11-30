@@ -104,6 +104,7 @@ export default class TilesContainer extends PIXI.Container {
 	private setTileEvents(tile: Tile): void {
 		tile.on('pointerover', (): void => this.onTileHover(tile))
 		tile.on('pointerout', (): void => this.onTileOut())
+		tile.on('pointertap', (): void => { this.emit('tileSelected', tile.heightMapPosition) })
 	}
 
 	private onTileHover(tile: Tile): void {
