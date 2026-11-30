@@ -30,7 +30,7 @@ class App extends Component<any, any> {
 
 		this.Socket = Socket;
 
-		this.server = `${props.host}:${props.port}`
+		this.server = window.location.origin
 
 		this.Socket = SocketIO(this.server)
 
@@ -55,7 +55,7 @@ class App extends Component<any, any> {
 								path='/inroom'
 								render={(props) => <Room {...props} socket={this.Socket} />}
 							/>
-							<Route exact path='/client' component={Client} />
+							<Route exact path='/client' render={(props) => <Client {...props} socket={this.Socket} />} />
 							<Route exact path='/gamecenter' component={Games} />
 							<Route
 								exact
