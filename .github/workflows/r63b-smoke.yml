@@ -1,0 +1,42 @@
+name: R63B bootstrap smoke test
+on:
+  push:
+    branches: [dev/r63b-bootstrap]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '16.20.2'
+      - run: npm install --ignore-scripts --legacy-peer-deps --no-audit --no-fund --package-lock=false
+      - name: Verify original client and server handshake
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd packages/server && npm run dev) > /tmp/cyclone-server.log 2>&1 &
+          server=$!
+          (cd packages/ui/R63B && ../../../node_modules/.bin/webpack-dev-server --host 127.0.0.1 --port 8082) > /tmp/cyclone-client.log 2>&1 &
+          client=$!
+          trap 'kill "$server" "$client" 2>/dev/null || true; echo "=== SERVER ==="; tail -100 /tmp/cyclone-server.log; echo "=== CLIENT ==="; tail -100 /tmp/cyclone-client.log' EXIT
+          for i in $(seq 1 90); do
+            if grep -q 'Compiled successfully' /tmp/cyclone-client.log && curl -fsS --max-time 2 'http://127.0.0.1:8081/socket.io/?EIO=3&transport=polling' >/dev/null; then
+              break
+            fi
+            sleep 2
+          done
+          grep -q 'Compiled successfully' /tmp/cyclone-client.log
+          curl -fsS --max-time 15 http://127.0.0.1:8082/ui.js -o /tmp/cyclone-ui.js
+          node <<'NODE'
+          const io = require('socket.io-client');
+          const socket = io('http://127.0.0.1:8082', {forceNew: true, reconnection: false, timeout: 5000, transports: ['polling']});
+          const deadline = setTimeout(() => { socket.close(); console.error('No renderHotelView response'); process.exit(1); }, 10000);
+          socket.on('connect', () => socket.emit('requestHotelView'));
+          socket.on('renderHotelView', () => { clearTimeout(deadline); socket.close(); console.log('PASS: original hotel handshake through proxy'); });
+          socket.on('connect_error', error => { clearTimeout(deadline); socket.close(); console.error(error); process.exit(1); });
+          NODE
