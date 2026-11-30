@@ -29,7 +29,12 @@ module.exports = (env, argv) => {
             compress: true,
 			historyApiFallback: true,
 			contentBase: Path.resolve(__dirname, '../../../web-gallery'),
-			port: 8082
+			port: 8082,
+            inline: false,
+            proxy: {
+                '/socket.io': { target: 'http://127.0.0.1:8081', ws: true, changeOrigin: true },
+                '/graphql': { target: 'http://127.0.0.1:8087', changeOrigin: true }
+            }
 		},
 		
         module: {
