@@ -15,6 +15,8 @@ jobs:
         with:
           node-version: '16.20.2'
       - run: npm install --ignore-scripts --legacy-peer-deps --no-audit --no-fund --package-lock=false
+      - name: Install isolated browser test driver
+        run: npm install --prefix "$RUNNER_TEMP/cyclone-browser" --ignore-scripts --no-audit --no-fund --package-lock=false playwright-core@1.38.1
       - name: Verify original client and server handshake
         shell: bash
         run: |
@@ -32,6 +34,7 @@ jobs:
           done
           grep -q 'Compiled successfully' /tmp/cyclone-client.log
           curl -fsS --max-time 15 http://127.0.0.1:8082/ui.js -o /tmp/cyclone-ui.js
+          for attempt in 1 2; do
           node <<'NODE'
           const io = require('socket.io-client');
           const socket = io('http://127.0.0.1:8082', {forceNew: true, reconnection: false, timeout: 5000, transports: ['polling']});
@@ -40,3 +43,29 @@ jobs:
           socket.on('renderHotelView', () => { clearTimeout(deadline); socket.close(); console.log('PASS: original hotel handshake through proxy'); });
           socket.on('connect_error', error => { clearTimeout(deadline); socket.close(); console.error(error); process.exit(1); });
           NODE
+          sleep 1
+          done
+          node <<'BROWSER'
+          const { chromium } = require(process.env.RUNNER_TEMP + '/cyclone-browser/node_modules/playwright-core');
+          (async () => {
+            const browser = await chromium.launch({channel: 'chrome', headless: true, args: ['--no-sandbox']});
+            try {
+              const page = await browser.newPage({viewport: {width: 1280, height: 800}});
+              const errors = [];
+              page.on('pageerror', error => errors.push(error.message));
+              await page.goto('http://127.0.0.1:8082/hotel', {waitUntil: 'domcontentloaded'});
+              await page.locator('.client .hotel').waitFor({state: 'visible', timeout: 30000});
+              await page.screenshot({path: 'cyclone-hotel.png'});
+              if (errors.length) throw new Error(errors.join('\n'));
+              console.log('PASS: original R63B hotel screen rendered in Chrome');
+            } finally { await browser.close(); }
+          })().catch(error => { console.error(error); process.exitCode = 1; });
+          BROWSER
+          sleep 1
+          if grep -E 'TypeError:|UnhandledPromiseRejection|SyntaxError:' /tmp/cyclone-server.log; then exit 1; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cyclone-hotel-preview
+          path: cyclone-hotel.png
+          if-no-files-found: ignore
