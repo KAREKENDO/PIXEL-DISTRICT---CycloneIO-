@@ -48,16 +48,32 @@ jobs:
           node <<'BROWSER'
           const { chromium } = require(process.env.RUNNER_TEMP + '/cyclone-browser/node_modules/playwright-core');
           (async () => {
-            const browser = await chromium.launch({channel: 'chrome', headless: true, args: ['--no-sandbox']});
+            const browser = await chromium.launch({channel: 'chrome', headless: true, args: ['--no-sandbox', '--enable-unsafe-swiftshader', '--use-angle=swiftshader']});
             try {
               const page = await browser.newPage({viewport: {width: 1280, height: 800}});
               const errors = [];
-              page.on('pageerror', error => errors.push(error.message));
+              page.on('pageerror', error => { errors.push(error.message); console.error('BROWSER ERROR:', error.stack || error.message); });
+              page.on('console', msg => { if (msg.type() === 'error' || msg.type() === 'warning') console.log('BROWSER CONSOLE:', msg.type(), msg.text().slice(0, 1200)); });
+              page.on('response', response => { if (response.status() >= 400 && response.url().startsWith('http://127.0.0.1:8082/')) console.log('HTTP ERROR:', response.status(), response.url()); });
               await page.goto('http://127.0.0.1:8082/hotel', {waitUntil: 'domcontentloaded'});
               await page.locator('.client .hotel').waitFor({state: 'visible', timeout: 30000});
               await page.screenshot({path: 'cyclone-hotel.png'});
               if (errors.length) throw new Error(errors.join('\n'));
               console.log('PASS: original R63B hotel screen rendered in Chrome');
+              errors.length = 0;
+              try {
+                await page.goto('http://127.0.0.1:8082/inroom', {waitUntil: 'domcontentloaded'});
+                await page.locator('#game canvas').waitFor({state: 'visible', timeout: 15000});
+                await page.waitForTimeout(1500);
+                const canvas = await page.locator('#game canvas').evaluate(el => ({width: el.width, height: el.height}));
+                console.log('ROOM CANVAS:', JSON.stringify(canvas));
+                if (errors.length) throw new Error(errors.join('\n'));
+                if (!canvas.width || !canvas.height) throw new Error('Room canvas has no dimensions');
+                console.log('PASS: room canvas initialized (geometry and gameplay not yet verified)');
+              } finally {
+                console.log('ROOM PAGE ERRORS:', JSON.stringify(errors));
+                await page.screenshot({path: 'cyclone-room.png'});
+              }
             } finally { await browser.close(); }
           })().catch(error => { console.error(error); process.exitCode = 1; });
           BROWSER
@@ -67,5 +83,7 @@ jobs:
         if: always()
         with:
           name: cyclone-hotel-preview
-          path: cyclone-hotel.png
+          path: |
+            cyclone-hotel.png
+            cyclone-room.png
           if-no-files-found: ignore
