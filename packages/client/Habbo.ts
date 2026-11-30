@@ -49,8 +49,8 @@ export default class Habbo {
 		PIXI.settings.SCALE_MODE = PIXI.SCALE_MODES.NEAREST
 		PIXI.settings.ROUND_PIXELS = true
 
-		this.viewport = new Viewport()
 		this.application = new PIXI.Application(config)
+		this.viewport = new Viewport({ screenWidth: window.innerWidth, screenHeight: window.innerHeight, interaction: this.application.renderer.plugins.interaction })
 
 		this.application.stage.addChild(this.viewport)
 

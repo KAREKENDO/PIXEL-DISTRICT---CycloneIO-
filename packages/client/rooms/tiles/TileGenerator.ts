@@ -72,9 +72,10 @@ export default class TileGenerator extends PIXI.Graphics {
 		]
 
 		this.beginFill(0x989865)
-		this.lineStyle(0.5, 0x8e8e5e)
+		this.lineStyle(1, 0x858554)
 
 		this.drawPoints(TileGenerator.SURFACE_POINTS, strokePoints)
+		this.endFill()
 	}
 
 	private drawLeftBorder(): void {

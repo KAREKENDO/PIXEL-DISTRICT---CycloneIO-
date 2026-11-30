@@ -110,6 +110,24 @@ jobs:
                 if (!moved) throw new Error('Guest did not move after clicking floor');
                 console.log('PASS: real mouse click moved guest from', oldTile, 'to', await canvasElement.getAttribute('data-guest-tile'));
                 if (errors.length) throw new Error(errors.join('\n'));
+                if (await canvasElement.getAttribute('data-furniture-count') !== '6') throw new Error('Furniture count mismatch');
+                const points = JSON.parse(await canvasElement.getAttribute('data-tile-points'));
+                const clickTile = async tile => {
+                  await page.mouse.click(box.x+points[tile].x, box.y+points[tile].y);
+                  await page.waitForFunction(tile => {
+                    const el = document.querySelector('#game canvas');
+                    return el.dataset.guestTile === tile && el.dataset.guestMoving === 'false';
+                  }, tile, {timeout: 6000});
+                };
+                await clickTile('3,3');
+                await page.mouse.click(box.x+points['4,3'].x, box.y+points['4,3'].y);
+                await page.waitForTimeout(500);
+                if (await canvasElement.getAttribute('data-guest-tile') !== '3,3' || await canvasElement.getAttribute('data-guest-moving') !== 'false') throw new Error('Guest entered occupied tile');
+                await clickTile('5,3');
+                const route = (await canvasElement.getAttribute('data-guest-route')).split(';');
+                if (route.includes('4,3') || route.length < 4) throw new Error('Route did not bypass furniture: '+route);
+                console.log('PASS: six furniture objects and collision-aware detour', route.join(' -> '));
+                if (errors.length) throw new Error(errors.join('\n'));
               } finally {
                 console.log('ROOM PAGE ERRORS:', JSON.stringify(errors));
                 await page.screenshot({path: 'cyclone-room.png'});

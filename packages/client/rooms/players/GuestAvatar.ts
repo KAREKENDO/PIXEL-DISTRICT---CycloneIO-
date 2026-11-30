@@ -15,10 +15,12 @@ export default class GuestAvatar extends PIXI.Sprite {
     private frames: PIXI.Texture[] = []
     private readonly room: RoomScene
     private readonly canvas: HTMLCanvasElement
-    public constructor(room: RoomScene, canvas: HTMLCanvasElement) {
+    private readonly occupied: Set<string>
+    public constructor(room: RoomScene, canvas: HTMLCanvasElement, occupied: Set<string>) {
         super(PIXI.Texture.EMPTY)
         this.room = room
         this.canvas = canvas
+        this.occupied = occupied
         this.cell = room.map.getTilePositionAt(3, 3) || room.map.tilePositions[0]
         this.anchor.set(0.5, 1)
         for (const back of [false, true]) {
@@ -38,6 +40,7 @@ export default class GuestAvatar extends PIXI.Sprite {
     public walkTo(destination: HeightMapPosition): void {
         const start = this.target || this.cell
         const key = (p: HeightMapPosition) => p.x + ',' + p.y
+        if (this.occupied.has(key(destination))) return
         const queue = [start]
         const parent = new Map<string, HeightMapPosition>()
         const seen = new Set([key(start)])
@@ -51,12 +54,13 @@ export default class GuestAvatar extends PIXI.Sprite {
                     next = parent.get(key(next))
                 }
                 this.route = result
+                this.canvas.dataset.guestRoute = result.map(key).join(';')
                 this.report()
                 return
             }
             for (const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
                 const n = this.room.map.getTilePositionAt(p.x+dx,p.y+dy)
-                if (!n || n.height !== p.height || seen.has(key(n))) continue
+                if (!n || n.height !== p.height || seen.has(key(n)) || this.occupied.has(key(n))) continue
                 seen.add(key(n)); parent.set(key(n),p); queue.push(n)
             }
         }

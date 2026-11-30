@@ -9,6 +9,7 @@ import RoomAssetsManager from '../assets/rooms/RoomAssetsManager'
 import IAssetsManager from '../assets/IAssetsManager'
 import Habbo from '../Habbo'
 import GuestAvatar from './players/GuestAvatar'
+import PreviewFurniture, { layout } from './furniture/PreviewFurniture'
 
 export default class Room extends RoomScene {
 	private readonly id: string
@@ -58,10 +59,18 @@ export default class Room extends RoomScene {
 		this.roomContainer = new RoomContainer(this)
 
 		this.addChild(this.roomContainer)
-		const guest = new GuestAvatar(this, this.game.application.view)
-		this.roomContainer.addChild(guest)
+		const canvas = this.game.application.view
+		const occupied = new Set(layout.map(item => item.x + ',' + item.y))
+		const objects = new PIXI.Container()
+		objects.sortableChildren = true
+		for (const item of layout) objects.addChild(new PreviewFurniture(this, item))
+		const guest = new GuestAvatar(this, canvas, occupied)
+		objects.addChild(guest)
+		this.roomContainer.addChild(objects)
+		canvas.dataset.furnitureCount = String(layout.length)
+		canvas.dataset.occupiedTiles = Array.from(occupied).join(';')
 		this.roomContainer.tilesContainer.on('tileSelected', (p) => guest.walkTo(p))
-		this.game.application.ticker.add((delta) => guest.tick(delta))
+		this.game.application.ticker.add((delta) => { guest.tick(delta); guest.zIndex = guest.y; objects.sortChildren() })
 	}
 
 	private centerCamera() {
@@ -69,5 +78,13 @@ export default class Room extends RoomScene {
 		const zoom = Math.min(1, (window.innerWidth - 40) / bounds.width, (window.innerHeight - 110) / bounds.height)
 		this.game.viewport.setZoom(Math.max(0.1, zoom))
 		this.game.viewport.moveCenter(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
+		const canvas = this.game.application.view
+		const points = {}
+		for (const p of this.map.tilePositions) {
+			const tile = this.roomContainer.tilesContainer.getTileAt(p.x,p.y)
+			const point = tile.toGlobal(new PIXI.Point(32,16))
+			points[p.x+','+p.y] = {x:point.x,y:point.y}
+		}
+		canvas.dataset.tilePoints = JSON.stringify(points)
 	}
 }
