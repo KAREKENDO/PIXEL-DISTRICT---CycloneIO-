@@ -91,14 +91,5 @@ export default class WallGenerator extends PIXI.Graphics {
 
 		PIXI.Texture.addToCache(texture, `wall_${direction}`)
 
-		const extract = new PIXI.extract.Extract(PIXI.autoDetectRenderer({
-			antialias: true
-		}))
-
-		const sprite = PIXI.Sprite.from(texture)
-
-		const base = extract.base64(sprite)
-
-		console.log(base)
 	}
 }
