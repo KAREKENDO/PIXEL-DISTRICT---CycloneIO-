@@ -22,11 +22,11 @@ export default class RoomAssetsManager extends Logger implements IAssetsManager 
     }
 
 	private initConsoleOutput(): void {
-    	this.roomLoader.on('progress', (loader: PIXI.Loader, file: PIXI.LoaderResource) => {
+    	this.roomLoader.onProgress.add( (loader: PIXI.Loader, file: PIXI.LoaderResource) => {
 			this.debug(`Loading file => ${file.name} | Progress => ${Math.round(loader.progress)}%`)
 		})
 
-		this.roomLoader.on('complete', () => {
+		this.roomLoader.onComplete.add( () => {
 			this.debug(`Loading files completed!`)
 		})
 	}
