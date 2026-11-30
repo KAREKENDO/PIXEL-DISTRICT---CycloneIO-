@@ -60,10 +60,9 @@ export default class Room extends RoomScene {
 	}
 
 	private centerCamera() {
-		const doorTile = this.roomContainer.tilesContainer.getTileAt(0, 0)
-
-		if (doorTile) {
-			this.game.viewport.moveCenter(doorTile.position)
-		}
+		const bounds = this.roomContainer.getLocalBounds()
+		const zoom = Math.min(1, (window.innerWidth - 40) / bounds.width, (window.innerHeight - 110) / bounds.height)
+		this.game.viewport.setZoom(Math.max(0.1, zoom))
+		this.game.viewport.moveCenter(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
 	}
 }

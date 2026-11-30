@@ -69,7 +69,27 @@ jobs:
                 console.log('ROOM CANVAS:', JSON.stringify(canvas));
                 if (errors.length) throw new Error(errors.join('\n'));
                 if (!canvas.width || !canvas.height) throw new Error('Room canvas has no dimensions');
-                console.log('PASS: room canvas initialized (geometry and gameplay not yet verified)');
+                const shot = await page.locator('#game canvas').screenshot();
+                const counts = await page.evaluate(async (base64) => {
+                  const img = new Image();
+                  img.src = 'data:image/png;base64,' + base64;
+                  await img.decode();
+                  const canvas = document.createElement('canvas');
+                  canvas.width = img.width; canvas.height = img.height;
+                  const ctx = canvas.getContext('2d');
+                  ctx.drawImage(img, 0, 0);
+                  const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+                  let floor = 0, wall = 0;
+                  for (let i = 0; i < pixels.length; i += 4) {
+                    const near = (r,g,b) => Math.abs(pixels[i]-r)<=4 && Math.abs(pixels[i+1]-g)<=4 && Math.abs(pixels[i+2]-b)<=4;
+                    if (near(152,152,101)) floor++;
+                    if (near(182,184,199) || near(144,146,158)) wall++;
+                  }
+                  return {floor, wall};
+                }, shot.toString('base64'));
+                console.log('ROOM GEOMETRY PIXELS:', JSON.stringify(counts));
+                if (counts.floor < 15000 || counts.wall < 5000) throw new Error('Expected visible room floor and walls, got ' + JSON.stringify(counts));
+                console.log('PASS: room canvas contains substantial rendered floor and wall geometry');
               } finally {
                 console.log('ROOM PAGE ERRORS:', JSON.stringify(errors));
                 await page.screenshot({path: 'cyclone-room.png'});

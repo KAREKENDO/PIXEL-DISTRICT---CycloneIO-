@@ -11,7 +11,7 @@ import RoomData from './rooms/data/RoomData'
 
 @injectable()
 export default class Habbo {
-	public static readonly DEBUG = true
+	public static readonly DEBUG = false
 
 	public application: PIXI.Application
 	public viewport: Viewport
@@ -59,7 +59,7 @@ export default class Habbo {
 			mouseButtons: 'left'
 		})
 
-		this.viewport.setZoom(5)
+		this.viewport.setZoom(1)
 
 		this.cullManager.setViewport(this.viewport)
 
@@ -91,8 +91,14 @@ export default class Habbo {
 			id: '09ASAS9USIdsdDUdsdBXXBb29UWa',
 			map: {
 				room: [
-					'10',
-					'x'
+					'0000000000',
+					'0000000000',
+					'0000000000',
+					'0000000000',
+					'0000000000',
+					'0000000000',
+					'0000000000',
+					'0000000000'
 				]
 			},
 			maxUsers: 25,
