@@ -25,6 +25,13 @@ jobs:
           npm install -g npm@8.19.4 --no-audit --no-fund
           npm install --before=2019-07-12T00:00:00Z --ignore-scripts --legacy-peer-deps --no-audit --no-fund --package-lock=false --no-save
           git diff --exit-code HEAD
+      - name: Create required local installation configuration from upstream template
+        run: |
+          test -f config.new.json
+          test ! -e config.json
+          cp config.new.json config.json
+          git check-ignore config.json
+          git diff --exit-code HEAD
       - name: Start original Docker services and deploy original schema
         id: database
         continue-on-error: true
@@ -57,6 +64,11 @@ jobs:
             sleep 2
           done
           grep -q 'Compiled successfully' "$RUNNER_TEMP/july-client.log"
+          for i in $(seq 1 20); do
+            if curl -fsS --max-time 2 'http://localhost:8081/socket.io/?EIO=3&transport=polling' >/dev/null; then break; fi
+            sleep 2
+          done
+          curl -fsS --max-time 10 'http://localhost:8081/socket.io/?EIO=3&transport=polling' >/dev/null
           curl -fsS --max-time 10 http://localhost:8082/avatar/map.json -o /tmp/july-map.json
           node -e "JSON.parse(require('fs').readFileSync('/tmp/july-map.json','utf8'))"
           node <<'NODE'
