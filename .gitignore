@@ -1,32 +1,27 @@
-package-lock.json
-node_modules
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+build/
+*.tsbuildinfo
+
+# Runtime database (regenerates on first run with 3 public rooms)
+server/data/*.db
+server/data/*.db-shm
+server/data/*.db-wal
+
+# Env / secrets
 .env
+.env.local
+.env.*.local
 
-out
+# Logs
+*.log
+npm-debug.log*
 
-config.json
-
-CREDITS.md
-
-_temp
-
-dist
-generated
-web-build/dist
-
-# Lerna
-lerna-debug.json
-.report
-
-# Lerna
-learna-debug.log
-
-# MacOS 
+# OS / editors
 .DS_Store
-*.icloud*
-
-# IDE / Code Editors
-.vscode
-prod.list*
-packages-microsoft-prod.deb*
-.stackdump
+Thumbs.db
+.idea/
+.vscode/

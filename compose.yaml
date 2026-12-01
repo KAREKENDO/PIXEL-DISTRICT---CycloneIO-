@@ -1,0 +1,13 @@
+services:
+  hotel:
+    build: .
+    ports:
+      - "127.0.0.1:8060:3060"
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - hotel-data:/app/server/data
+    restart: "no"
+volumes:
+  hotel-data:

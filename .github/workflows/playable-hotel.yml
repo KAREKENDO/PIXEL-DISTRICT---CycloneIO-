@@ -1,8 +1,7 @@
 name: Playable hotel candidate - gameplay gates
 on:
   push:
-    branches: [feature/playable-hotel-evaluation]
-    paths: ['.github/workflows/playable-hotel.yml']
+    branches: [feature/pixel-district-playable]
   workflow_dispatch:
 permissions:
   contents: read
@@ -11,16 +10,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: candidate
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Fetch pinned MIT candidate without project credentials
+      - name: Prepare checked out development source
         run: |
-          git clone https://github.com/romebkkk/pixel-hotel.git "$RUNNER_TEMP/candidate"
-          cd "$RUNNER_TEMP/candidate"
-          git checkout --detach 86bd3111098aa2b7a12a118d56e4e97bbcc62fba
-          test "$(git rev-parse HEAD)" = 86bd3111098aa2b7a12a118d56e4e97bbcc62fba
-          test -f LICENSE
+          mv "$GITHUB_WORKSPACE/candidate" "$RUNNER_TEMP/candidate"
+          test -f "$RUNNER_TEMP/candidate/LICENSE"
       - name: Install locked dependencies and build
         run: |
           cd "$RUNNER_TEMP/candidate"

@@ -1,36 +1,25 @@
-![](https://media.discordapp.net/attachments/557261127847772161/557591227709521922/1803003194_edd50080-e5ee-4490-8da1-b7927a8383a6.png)
+# PIXEL DISTRICT — playable base evaluation
 
-# Cyclone
-Cyclone is a HTML5 version of Habbo Hotel created in NodeJS with a fully functional CMS
+This is an independent development candidate, not a finished release.
+The original CycloneIO R63B baseline remains at `136f6e6663c298deb4bb0038ca9ed0a7488e09cf` and is not modified.
 
-## Features
+## Source and attribution
+The core source is PixelHotel by romebkkk, MIT, pinned to commit
+[86bd3111098aa2b7a12a118d56e4e97bbcc62fba](https://github.com/romebkkk/pixel-hotel/tree/86bd3111098aa2b7a12a118d56e4e97bbcc62fba).
+See LICENSE and UPSTREAM.md. Original upstream screenshots were omitted; gameplay art is procedural.
+No proprietary Habbo art or other packs were imported. This candidate currently retains upstream UI language and graphics.
 
-### ⚙️ (Cyclone) CMS
-Cyclone comes with a fully functional CMS which includes languages, themes, social media login, and many more features allowing you to truly create a unique Habbo Hotel that's to your liking. Cyclone is easily the most customizable CMS in the market. It has been designed with ES8 and powered by React.
+## Local evaluation (not public hosting)
+With Docker Desktop running:
+```powershell
+docker compose -p pixel-district-dev up --build -d
+docker compose -p pixel-district-dev logs -f hotel
+```
+Open http://127.0.0.1:8060 in Chrome. Register with a disposable local test name and password.
+Stop with `docker compose -p pixel-district-dev down` (keeps the database volume).
 
-### 📊 Almighty Administration
-Monitor and Manage every aspect of your hotel right from the Housekeeping, whether you want to edit the CMS, rank a user, add furniture, view logs or post a news article, you can do it all from one place.
-
-### 💺 Automatic Updates
-Keep your Hotel up to date with little to no effort, Cyclone comes with powerful tools to grab all the latest badges and other elements.
-
-## Requirements
-
-The following platforms are supported by Cyclone:
-
-* Linux
-* MacOSX
-* Windows 7, 8, 10, Server 2012 and Server 2016
-
-You can run Cyclone standalone or with a docker image, it is designed to scale rapidly with kubernetes. We recommend only those with experience in NodeJS to download and use the project in production.
-
-## Installation
-
-**To use Cyclone in production you must acquire a license key. The license key is provided for FREE by registering at https://developers.foretag.co**
-
-To download Cyclone via npm use the following command:
-`npm install @foretag/cyclone`
-
-You will need to edit `config.json` in the root directory
-
-and you can start by running `npm run start:hotel`
+## Acceptance gates
+Build/typecheck, dependency audit, pathfinding boundaries and collision tests, actual browser registration,
+navigator, room creation, click-to-tile movement, catalog purchase, inventory, placement, appearance,
+two independent user sessions and chat. Further gates: furniture rotation/pickup, room persistence,
+reconnect, permissions, security review and sustained manual play. Passing tests does not imply a finished game.
