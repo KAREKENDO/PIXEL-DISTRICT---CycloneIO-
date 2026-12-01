@@ -1,0 +1,114 @@
+name: Pristine July 2019 R63B audit
+on:
+  push:
+    branches: [audit/original-next]
+    paths: ['.github/workflows/original-july-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  original:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ba68e02b9b6e0cb7d4f0e87e4f16fa44c1aa3ac8
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '12.22.12'
+      - name: Verify untouched source and install historical dependencies
+        run: |
+          test "$(git rev-parse HEAD)" = ba68e02b9b6e0cb7d4f0e87e4f16fa44c1aa3ac8
+          git diff --exit-code HEAD
+          npm install -g npm@8.19.4 --no-audit --no-fund
+          npm install --before=2019-07-12T00:00:00Z --ignore-scripts --legacy-peer-deps --no-audit --no-fund --package-lock=false --no-save
+          git diff --exit-code HEAD
+      - name: Start original Docker services and deploy original schema
+        id: database
+        continue-on-error: true
+        run: |
+          docker compose up -d
+          for i in $(seq 1 45); do
+            if curl -sS --max-time 3 http://127.0.0.1:4466/ -o /dev/null; then break; fi
+            sleep 2
+          done
+          cd packages/storage
+          npm exec --yes --package=prisma@1.31.0 -- prisma deploy --force --no-generate
+      - name: Preserve original runtime
+        run: echo "CYCLONE_NODE_PATH=$(dirname $(command -v node))" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '16.20.2'
+      - name: Install isolated browser driver
+        run: npm install --prefix "$RUNNER_TEMP/cyclone-browser" --ignore-scripts --no-audit --no-fund --package-lock=false playwright-core@1.38.1
+      - name: Start untouched original scripts and inspect rendered room
+        shell: bash
+        run: |
+          set -euo pipefail
+          (export PATH="$CYCLONE_NODE_PATH:$PATH"; cd packages/server && npm run dev) > "$RUNNER_TEMP/july-server.log" 2>&1 &
+          server=$!
+          (export PATH="$CYCLONE_NODE_PATH:$PATH"; cd packages/ui/R63B && npm run dev) > "$RUNNER_TEMP/july-client.log" 2>&1 &
+          client=$!
+          trap 'kill "$server" "$client" 2>/dev/null || true; echo "=== SERVER ==="; tail -100 "$RUNNER_TEMP/july-server.log"; echo "=== CLIENT ==="; tail -100 "$RUNNER_TEMP/july-client.log"' EXIT
+          for i in $(seq 1 60); do
+            if grep -qE 'Compiled successfully|Failed to compile|Compiled with errors' "$RUNNER_TEMP/july-client.log"; then break; fi
+            sleep 2
+          done
+          grep -q 'Compiled successfully' "$RUNNER_TEMP/july-client.log"
+          curl -fsS --max-time 10 http://localhost:8082/avatar/map.json -o /tmp/july-map.json
+          node -e "JSON.parse(require('fs').readFileSync('/tmp/july-map.json','utf8'))"
+          node <<'NODE'
+          const { chromium } = require(process.env.RUNNER_TEMP + '/cyclone-browser/node_modules/playwright-core');
+          (async () => {
+            const browser=await chromium.launch({channel:'chrome',headless:true,args:['--no-sandbox','--enable-unsafe-swiftshader','--use-angle=swiftshader']});
+            const page=await browser.newPage({viewport:{width:1280,height:800}});
+            const errors=[], missing=[];
+            page.on('pageerror',e=>{errors.push(e.message);console.error('PAGE ERROR:',e.stack||e.message)});
+            page.on('console',m=>{if(['error','warning'].includes(m.type()) || /imager|avatar|player/i.test(m.text()))console.log('BROWSER:',m.type(),m.text().slice(0,500))});
+            page.on('requestfailed',r=>console.log('REQUEST FAILED:',r.url(),r.failure()));
+            page.on('response',r=>{if(r.status()>=400){console.log('HTTP ERROR:',r.status(),r.url());if(r.url().startsWith('http://localhost:8082/'))missing.push(r.url())}});
+            try {
+              await page.goto('http://localhost:8082/hotel',{waitUntil:'domcontentloaded'});
+              await page.waitForTimeout(2500);
+              await page.screenshot({path:process.env.RUNNER_TEMP+'/july-hotel.png'});
+              await page.goto('http://localhost:8082/inroom',{waitUntil:'domcontentloaded'});
+              await page.locator('#game canvas').waitFor({state:'visible',timeout:30000});
+              await page.waitForTimeout(20000);
+              const result=await page.evaluate(()=>{
+                const games=window.Phaser && window.Phaser.GAMES;
+                return {canvas:!!document.querySelector('#game canvas'),scenes:games ? games.flatMap(g=>g.scene.getScenes(true).map(s=>({key:s.sys.settings.key,children:s.children.list.length,players:s.players?Object.keys(s.players).length:null}))) : null};
+              });
+              console.log('ORIGINAL ROOM OBSERVATION:',JSON.stringify(result));
+              const shot=await page.locator('#game canvas').screenshot();
+              const pixels=await page.evaluate(async base64=>{
+                const img=new Image();img.src='data:image/png;base64,'+base64;await img.decode();
+                const c=document.createElement('canvas');c.width=img.width;c.height=img.height;const ctx=c.getContext('2d');ctx.drawImage(img,0,0);
+                const data=ctx.getImageData(0,0,c.width,c.height).data;const colors=new Set();for(let i=0;i<data.length;i+=4)colors.add(data[i]+','+data[i+1]+','+data[i+2]);return colors.size;
+              },shot.toString('base64'));
+              console.log('CANVAS UNIQUE COLORS:',pixels);
+              if(errors.length||missing.length||pixels<20)throw new Error(JSON.stringify({errors,missing:missing.slice(0,20),pixels}));
+              console.log('PASS: original room canvas renders; visual avatar and gameplay verification still required');
+            }finally{
+              await page.screenshot({path:process.env.RUNNER_TEMP+'/july-room.png'}).catch(()=>{});await browser.close();
+            }
+          })().catch(e=>{console.error(e);process.exitCode=1});
+          NODE
+      - name: Verify no original tracked files were altered
+        if: always()
+        run: git diff --exit-code HEAD
+      - name: Require database setup success
+        if: always()
+        run: test "${{ steps.database.outcome }}" = success
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pristine-july-results
+          path: |
+            ${{ runner.temp }}/july-*.png
+            ${{ runner.temp }}/july-*.log
+          if-no-files-found: ignore
+      - name: Stop original Docker services
+        if: always()
+        run: docker compose down
