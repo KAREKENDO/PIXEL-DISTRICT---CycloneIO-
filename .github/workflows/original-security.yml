@@ -75,11 +75,12 @@ jobs:
           exit 0
       - name: Install antivirus and update signatures
         id: clamsetup
-        continue-on-error: true
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y clamav
+          sudo systemctl stop clamav-freshclam.service
           sudo freshclam --stdout
+          clamscan --version
       - name: Antivirus scan source and installed packages without executing game
         if: steps.clamsetup.outcome == 'success'
         shell: bash
