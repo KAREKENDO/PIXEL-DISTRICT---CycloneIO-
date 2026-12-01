@@ -1,0 +1,152 @@
+name: Playable hotel candidate - gameplay gates
+on:
+  push:
+    branches: [feature/playable-hotel-evaluation]
+    paths: ['.github/workflows/playable-hotel.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pixel-hotel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fetch pinned MIT candidate without project credentials
+        run: |
+          git clone https://github.com/romebkkk/pixel-hotel.git "$RUNNER_TEMP/candidate"
+          cd "$RUNNER_TEMP/candidate"
+          git checkout --detach 86bd3111098aa2b7a12a118d56e4e97bbcc62fba
+          test "$(git rev-parse HEAD)" = 86bd3111098aa2b7a12a118d56e4e97bbcc62fba
+          test -f LICENSE
+      - name: Install locked dependencies and build
+        run: |
+          cd "$RUNNER_TEMP/candidate"
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run typecheck
+          npm run build
+      - name: Dependency audit
+        run: |
+          cd "$RUNNER_TEMP/candidate"
+          npm audit --json > "$RUNNER_TEMP/npm-audit.json" || true
+          node -e 'const x=require(process.env.RUNNER_TEMP+"/npm-audit.json");console.log(JSON.stringify(x.metadata||x.error||{}))'
+      - name: Pathfinding regression tests
+        run: |
+          cd "$RUNNER_TEMP/candidate"
+          cat > path-test.ts <<'TS'
+          import assert from 'node:assert/strict';
+          import {findPath} from './shared/src/pathfind';
+          const free=(x:number,y:number)=>x>=0&&y>=0&&x<8&&y<8;
+          const target={x:6,y:5};
+          const path=findPath(8,8,{x:0,y:0},target,free,free);
+          assert.deepEqual(path?.at(-1),target);
+          assert.equal(findPath(8,8,{x:0,y:0},{x:9,y:5},free,free),null);
+          const blocked=(x:number,y:number)=>free(x,y)&&!(x===1&&y===0)&&!(x===0&&y===1);
+          assert.equal(findPath(8,8,{x:0,y:0},{x:2,y:2},blocked,blocked),null);
+          const wall=(x:number,y:number)=>free(x,y)&&!(x===2&&y<5);
+          const detour=findPath(8,8,{x:0,y:0},{x:4,y:0},wall,wall);
+          assert.ok(detour&&detour.length>4&&detour.every(p=>wall(p.x,p.y)));
+          console.log('PASS: destination, bounds, blocked corner, obstacle detour');
+          TS
+          ./node_modules/.bin/tsx path-test.ts
+      - name: Install separate browser driver
+        run: npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts --no-audit --no-fund playwright-core@1.58.2
+      - name: Real browser gameplay - registration, panels, movement, chat, inventory, placement
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/candidate"
+          ./node_modules/.bin/tsx server/src/index.ts > "$RUNNER_TEMP/hotel-server.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; tail -80 "$RUNNER_TEMP/hotel-server.log"' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3060/ >/dev/null; then break; fi
+            sleep 1
+          done
+          node <<'JS'
+          const {chromium}=require(process.env.RUNNER_TEMP+'/browser/node_modules/playwright-core');
+          const assert=require('node:assert/strict');
+          (async()=>{
+            const browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-unsafe-swiftshader','--use-angle=swiftshader']});
+            const errors=[];
+            const make=async(name)=>{
+              const p=await browser.newPage({viewport:{width:1280,height:900}});
+              const sent=[],received=[];
+              p.on('pageerror',e=>errors.push(e.message));
+              p.on('websocket',ws=>{
+                ws.on('framesent',e=>{try{sent.push(JSON.parse(e.payload.toString()))}catch{}});
+                ws.on('framereceived',e=>{try{received.push(JSON.parse(e.payload.toString()))}catch{}});
+              });
+              await p.goto('http://127.0.0.1:3060/');
+              await p.locator('[data-tab=register]').click();
+              await p.locator('input[name=name]').fill(name);
+              await p.locator('input[name=pass]').fill('local-test-only-123');
+              await p.locator('button[type=submit]').click();
+              await p.locator('#room-label').waitFor({state:'visible',timeout:30000});
+              await p.locator('canvas').waitFor({state:'visible'});
+              return {p,sent,received};
+            };
+            const wait=async(fn,label)=>{
+              for(let i=0;i<120;i++){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,100))}
+              throw Error('Timeout: '+label)
+            };
+            const tile=async(p,x,y)=>{
+              const pt=await p.evaluate(([x,y])=>{const a=window.__app;const w=a.stage.children[0];const r=a.canvas.getBoundingClientRect();return {x:r.left+w.x+(x-y)*32,y:r.top+w.y+(x+y)*16+16}},[x,y]);
+              await p.mouse.click(pt.x,pt.y);
+            };
+            let a,b;
+            try{
+              a=await make('PD_TestA');
+              await a.p.locator('#b-nav').click();
+              await a.p.locator('.room-row').first().waitFor();
+              await a.p.locator('input[placeholder="Nombre de la sala"]').fill('PD Test Room');
+              await a.p.locator('.create-form select').selectOption('small');
+              await a.p.locator('.create-form .btn-primary').click();
+              await a.p.locator('#room-label').getByText('PD Test Room').waitFor();
+              const room=await wait(()=>a.received.find(m=>m.t==='room'&&m.meta.name==='PD Test Room'),'create room');
+              for(const [x,y] of [[4,2],[6,5],[1,6]]){
+                await tile(a.p,x,y);
+                await wait(()=>a.sent.find(m=>m.t==='move'&&m.x===x&&m.y===y),'click to tile');
+                await wait(()=>a.received.find(m=>m.t==='steps'&&m.moves.some(v=>v.id===room.you&&v.x===x&&v.y===y&&v.action==='stand')),'arrive at clicked tile');
+                console.log('PASS: browser click and server arrival',x,y);
+              }
+              await a.p.locator('#b-cat').click();
+              await a.p.locator('.cat-row .btn-buy').first().waitFor();
+              await a.p.locator('.cat-row .btn-buy').first().click();
+              await a.p.locator('.panel-close').click();
+              await a.p.locator('#b-inv').click();
+              await a.p.locator('.inv-row').first().waitFor();
+              await a.p.locator('.inv-row').first().click();
+              await tile(a.p,4,4);
+              const placed=await wait(()=>a.received.find(m=>m.t==='furni_add'),'furniture placement');
+              assert.equal(placed.furni.x,4); assert.equal(placed.furni.y,4);
+              await a.p.locator('#b-look').click();
+              await a.p.getByText('Guardar look',{exact:true}).click();
+              await wait(()=>a.received.find(m=>m.t==='look'),'avatar appearance');
+              await a.p.screenshot({path:process.env.RUNNER_TEMP+'/hotel-room.png'});
+              b=await make('PD_TestB');
+              await b.p.locator('#b-nav').click();
+              await b.p.locator('.room-row').filter({hasText:'PD Test Room'}).click();
+              await wait(()=>b.received.find(m=>m.t==='room'&&m.meta.id===room.meta.id),'second user joins');
+              await wait(()=>a.received.find(m=>m.t==='enter'&&m.avatar.name==='PD_TestB'),'peer appears');
+              await a.p.locator('#chat-input').fill('PD multiplayer test');
+              await a.p.locator('#chat-input').press('Enter');
+              await wait(()=>b.received.find(m=>m.t==='chat'&&m.text==='PD multiplayer test'),'peer chat');
+              await b.p.screenshot({path:process.env.RUNNER_TEMP+'/hotel-multiplayer.png'});
+              assert.deepEqual(errors,[]);
+              console.log('PASS: registration, navigator, room creation, movement, catalog, inventory, furniture, look and two-user chat');
+            }finally{
+              if(a)await a.p.screenshot({path:process.env.RUNNER_TEMP+'/hotel-final.png'}).catch(()=>{});
+              await browser.close();
+            }
+          })().catch(e=>{console.error(e);process.exitCode=1});
+          JS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: playable-hotel-results
+          path: |
+            ${{ runner.temp }}/hotel-*.png
+            ${{ runner.temp }}/hotel-server.log
+            ${{ runner.temp }}/npm-audit.json
