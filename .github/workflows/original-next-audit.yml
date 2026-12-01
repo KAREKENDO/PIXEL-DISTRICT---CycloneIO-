@@ -8,88 +8,102 @@ permissions:
 jobs:
   original:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: 7f2bdb1ac9f5450a1d445d12b7408c092056972a
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: '16.20.2'
-      - name: Prepare isolated compatibility environment
+          node-version: '12.22.12'
+      - name: Verify pristine upstream source
+        run: |
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = 7f2bdb1ac9f5450a1d445d12b7408c092056972a
+          git diff --exit-code HEAD
+      - name: Install declared dependencies with historical resolution
+        run: |
+          npm install -g npm@8.19.4 --no-audit --no-fund
+          npm install --before=2019-09-17T00:00:00Z --ignore-scripts --legacy-peer-deps --no-audit --no-fund --package-lock=false --no-save
+          git diff --exit-code HEAD
+      - name: Start the original Docker database services and deploy schema
+        id: database
+        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
-          # Preserve original graphics and engine. These edits are temporary runner-only compatibility changes.
-          python3 - <<'PY'
-          from pathlib import Path
-          import json
-          def patch(path, old, new):
-              p=Path(path); s=p.read_text()
-              assert old in s, (path,old)
-              p.write_text(s.replace(old,new,1))
-          p=Path('package.json'); j=json.loads(p.read_text()); j['dependencies']['phaser']='3.17.0'; p.write_text(json.dumps(j,indent=2))
-          Path('packages/server/babel.config.js').write_text("module.exports = { presets: [['@babel/preset-env', {targets:{node:'16'}, modules:'commonjs'}], '@babel/preset-typescript'] };\n")
-          p=Path('packages/ui/R63B/webpack.config.babel.js'); s=p.read_text()
-          s=s.replace("extensions: ['.js', '.jsx', '.ts', '.tsx']", "extensions: ['.mjs', '.js', '.jsx', '.ts', '.tsx']")
-          s=s.replace("rules: [", "rules: [{ test: /\\.mjs$/, include: /node_modules/, type: 'javascript/auto' },",1)
-          s=s.replace("'ts-loader'", "{loader:'ts-loader',options:{configFile:Path.resolve(__dirname,'tsconfig.json'),transpileOnly:true}}",1)
-          s=s.replace("port: 8082", "port: 8082, inline: false, proxy: {'/socket.io': {target:'http://127.0.0.1:8081',ws:true}, '/graphql':{target:'http://127.0.0.1:8087'}}",1)
-          p.write_text(s)
-          patch('packages/ui/R63B/source/client.pug','http://localhost:8082/ui.js','/ui.js')
-          patch('packages/ui/R63B/source/app.tsx','this.server = `${props.host}:${props.port}`','this.server = window.location.origin')
-          patch('packages/ui/R63B/source/api.ts','http://localhost:8087/graphql','/graphql')
-          patch('packages/client/avatar/imager.ts','https://images.bobba.io/resource/','/avatar/')
-          # Test fixture replaces only database lookup for one specific original demo room.
-          # This is NOT a production database or proof of persistence.
-          patch('packages/server/source/hotel/rooms/RoomManager.ts','let roomData = await prisma.room({\n\t\t\t\tid\n\t\t\t})',"let roomData = id === 'cjyt6bnil00940791ljww2ya7' ? {id, name:'Original demo test fixture', map:{room:Array(7).fill('0000000')}} : await prisma.room({id})")
-          # Observe original avatar assembly, not a substitute sprite.
-          patch('packages/client/avatar/avatar.ts','this.avatarHead.setTexture(headKey)',"this.avatarHead.setTexture(headKey)\n            const headSource = this.avatarHead.texture.getSourceImage() as HTMLCanvasElement\n            const bodySource = this.avatarBody.texture.getSourceImage() as HTMLCanvasElement\n            if (headSource instanceof HTMLCanvasElement && bodySource instanceof HTMLCanvasElement) {\n                const hasPixels = (c: HTMLCanvasElement) => c.getContext('2d').getImageData(0,0,c.width,c.height).data.some((v,i) => i%4===3 && v>0)\n                if (hasPixels(headSource) && hasPixels(bodySource)) document.documentElement.dataset.originalAvatar = 'rendered'\n            }")
-          PY
-      - name: Install original project dependencies
-        run: npm install --ignore-scripts --legacy-peer-deps --no-audit --no-fund --package-lock=false
-      - name: Install isolated Chrome test driver
-        run: npm install --prefix "$RUNNER_TEMP/cyclone-browser" --ignore-scripts --no-audit --no-fund --package-lock=false playwright-core@1.38.1
-      - name: Test original R63B engine, room and avatar
-        shell: bash
-        run: |
-          set -euo pipefail
-          (cd packages/server && npm run dev) > /tmp/original-server.log 2>&1 &
-          server=$!
-          (cd packages/ui/R63B && ../../../node_modules/.bin/webpack-dev-server --host 127.0.0.1 --port 8082) > /tmp/original-client.log 2>&1 &
-          client=$!
-          trap 'kill "$server" "$client" 2>/dev/null || true; echo "=== SERVER ==="; tail -100 /tmp/original-server.log; echo "=== CLIENT ==="; tail -100 /tmp/original-client.log' EXIT
-          for i in $(seq 1 90); do
-            if grep -q 'Compiled successfully' /tmp/original-client.log && curl -fsS --max-time 2 'http://127.0.0.1:8081/socket.io/?EIO=3&transport=polling' >/dev/null; then break; fi
-            if grep -q 'Failed to compile' /tmp/original-client.log; then exit 1; fi
+          docker compose up -d
+          for i in $(seq 1 45); do
+            if curl -fsS --max-time 3 http://127.0.0.1:4466/ >/dev/null; then break; fi
+            if curl -sS --max-time 3 http://127.0.0.1:4466/ -o /dev/null; then break; fi
             sleep 2
           done
-          grep -q 'Compiled successfully' /tmp/original-client.log
-          curl -fsS http://127.0.0.1:8082/avatar/figuredata.json >/tmp/figuredata.json
-          node -e "JSON.parse(require('fs').readFileSync('/tmp/figuredata.json','utf8'))"
+          cd packages/storage
+          npm exec --yes --package=prisma@1.31.0 -- prisma deploy --force
+      - name: Install browser test tools separately
+        run: npm install --prefix "$RUNNER_TEMP/cyclone-browser" --ignore-scripts --no-audit --no-fund --package-lock=false playwright-core@1.38.1
+      - name: Run unmodified server and R63B client
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd packages/server && npm run dev) > "$RUNNER_TEMP/original-server.log" 2>&1 &
+          server=$!
+          (cd packages/ui/R63B && npm run dev) > "$RUNNER_TEMP/original-client.log" 2>&1 &
+          client=$!
+          trap 'kill "$server" "$client" 2>/dev/null || true; echo "=== SERVER ==="; tail -80 "$RUNNER_TEMP/original-server.log"; echo "=== CLIENT ==="; tail -80 "$RUNNER_TEMP/original-client.log"' EXIT
+          for i in $(seq 1 60); do
+            if grep -q 'Compiled successfully' "$RUNNER_TEMP/original-client.log"; then break; fi
+            if grep -q 'Failed to compile' "$RUNNER_TEMP/original-client.log"; then break; fi
+            sleep 2
+          done
+          grep -q 'Compiled successfully' "$RUNNER_TEMP/original-client.log"
+          curl -fsS --max-time 10 'http://localhost:8081/socket.io/?EIO=3&transport=polling' >/dev/null
           node <<'NODE'
           const { chromium } = require(process.env.RUNNER_TEMP + '/cyclone-browser/node_modules/playwright-core');
           (async () => {
             const browser = await chromium.launch({channel:'chrome',headless:true,args:['--no-sandbox','--enable-unsafe-swiftshader','--use-angle=swiftshader']});
             const page = await browser.newPage({viewport:{width:1280,height:800}});
             const errors=[];
-            page.on('pageerror', e=>{errors.push(e.message);console.error('PAGE ERROR:', e.stack||e.message)});
-            page.on('console', m=>{if(['error','warning'].includes(m.type()))console.log('CONSOLE:',m.text().slice(0,500))});
-            page.on('response', r=>{if(r.status()>=400 && r.url().startsWith('http://127.0.0.1:8082/'))console.log('LOCAL HTTP ERROR:',r.status(),r.url())});
+            page.on('pageerror', e=>{errors.push(e.message);console.error('PAGE ERROR:',e.stack||e.message)});
+            page.on('requestfailed', r=>console.log('REQUEST FAILED:',r.url(),r.failure()));
+            page.on('response', r=>{if(r.status()>=400)console.log('HTTP ERROR:',r.status(),r.url())});
             try {
-              await page.goto('http://127.0.0.1:8082/inroom',{waitUntil:'domcontentloaded'});
+              await page.goto('http://localhost:8082/hotel',{waitUntil:'domcontentloaded'});
+              await page.locator('.client .hotel').waitFor({state:'visible',timeout:30000});
+              await page.screenshot({path:process.env.RUNNER_TEMP+'/original-hotel.png'});
+              console.log('PASS: original hotel UI');
+              await page.goto('http://localhost:8082/inroom',{waitUntil:'domcontentloaded'});
               await page.locator('#game canvas').waitFor({state:'visible',timeout:30000});
-              await page.waitForFunction(()=>document.documentElement.dataset.originalAvatar==='rendered',{},{timeout:60000});
-              await page.screenshot({path:'original-room.png'});
+              await page.waitForTimeout(20000);
+              // Inspect existing Phaser game only, without injecting replacement data or sprites.
+              const result = await page.evaluate(() => {
+                const games = window.Phaser && window.Phaser.GAMES;
+                return {canvas:!!document.querySelector('#game canvas'), games:games ? games.length : null};
+              });
+              console.log('ORIGINAL ROOM OBSERVATION:',JSON.stringify(result));
               if(errors.length)throw new Error(errors.join('\n'));
-              console.log('PASS: original Phaser room and original layered avatar rendered using bundled assets and an isolated room fixture');
+              console.log('PASS: original room canvas initialized; room and avatar still require visual verification');
             } finally {
-              await page.screenshot({path:'original-room-final.png'}).catch(()=>{});
+              await page.screenshot({path:process.env.RUNNER_TEMP+'/original-room-final.png'}).catch(()=>{});
               await browser.close();
             }
           })().catch(e=>{console.error(e);process.exitCode=1});
           NODE
+      - name: Verify no tracked upstream source was altered
+        if: always()
+        run: git diff --exit-code HEAD
+      - name: Require original database setup to succeed
+        if: always()
+        run: test "${{ steps.database.outcome }}" = success
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: original-next-preview
-          path: original-room*.png
+          name: original-next-pristine-results
+          path: |
+            ${{ runner.temp }}/original-*.png
+            ${{ runner.temp }}/original-*.log
           if-no-files-found: ignore
+      - name: Stop original Docker services
+        if: always()
+        run: docker compose down
