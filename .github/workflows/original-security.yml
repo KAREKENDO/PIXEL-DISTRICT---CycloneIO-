@@ -1,0 +1,99 @@
+name: Original R63B security preflight
+on:
+  push:
+    branches: [audit/original-next]
+    paths: ['.github/workflows/original-security.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 136f6e6663c298deb4bb0038ca9ed0a7488e09cf
+          persist-credentials: false
+      - name: Scan tracked source for security-sensitive patterns
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/security"
+          git rev-parse HEAD | tee "$RUNNER_TEMP/security/commit.txt"
+          python3 - <<'PY'
+          import os, subprocess, re, pathlib, json
+          root=pathlib.Path('.')
+          out=pathlib.Path(os.environ['RUNNER_TEMP'])/'security'
+          patterns={
+            'keyboard_hooks':r'key(?:down|up|press)|GetAsyncKeyState|SetWindowsHookEx|pynput|keyboard\.hook|iohook|uiohook|robotjs',
+            'process_execution':r'child_process|execSync|spawnSync|\bspawn\s*\(|\bexec\s*\(|powershell|cmd\.exe|wscript|cscript',
+            'credential_access':r'Login Data|Local State|Cookies\b|APPDATA|\.ssh|keytar|credential|password|document\.cookie|clipboard',
+            'network':r'https?://|sendBeacon|XMLHttpRequest|\bfetch\s*\(|webhook|socket\.emit',
+            'obfuscation':r'\beval\s*\(|new Function\s*\(|fromCharCode|atob\s*\(|Buffer\.from\([^\n]*base64',
+            'file_access':r'readFile|writeFile|readdir|homedir\(|process\.env|fs\.(?:read|write|append|unlink)'
+          }
+          compiled={k:re.compile(v,re.I) for k,v in patterns.items()}
+          paths=subprocess.check_output(['git','ls-files','-z']).decode().split('\0')
+          hits=[]; binaries=[]; scripts=[]; checked=0; skipped=[]
+          for name in filter(None,paths):
+            p=pathlib.Path(name)
+            if p.is_symlink(): binaries.append({'path':name,'kind':'symlink'}); continue
+            if p.suffix.lower() in {'.exe','.dll','.msi','.scr','.com','.bat','.cmd','.ps1','.vbs','.jar','.so','.node','.dylib','.sh','.wasm','.swf'}: binaries.append({'path':name,'kind':p.suffix})
+            if p.name=='package.json':
+              try: scripts.append({'path':name,'scripts':json.loads(p.read_text()) .get('scripts',{})})
+              except Exception as e: skipped.append({'path':name,'reason':str(e)})
+            if p.suffix.lower() not in {'.js','.ts','.jsx','.tsx','.pug','.html','.css','.styl','.scss','.sh','.yml','.yaml','.ps1','.bat','.cmd','.py','.java','.c','.cpp','.cs'} and p.name!='Dockerfile': continue
+            try: s=p.read_text(encoding='utf-8',errors='replace')
+            except Exception as e: skipped.append({'path':name,'reason':str(e)});continue
+            checked+=1
+            for n,line in enumerate(s.splitlines(),1):
+              groups=[k for k,rx in compiled.items() if rx.search(line)]
+              if groups: hits.append({'path':name,'line':n,'categories':groups,'text':line.strip()[:300]})
+          (out/'static-review.json').write_text(json.dumps({'tracked_files':len(paths)-1,'text_files_scanned':checked,'hits':hits,'binary_candidates':binaries,'package_scripts':scripts,'skipped':skipped},indent=2))
+          print('STATIC SCAN:',json.dumps({'text_files_scanned':checked,'hits':len(hits),'binary_candidates':len(binaries),'skipped':len(skipped)}))
+          for h in hits:
+            if 'keyboard_hooks' in h['categories'] or 'process_execution' in h['categories'] or 'obfuscation' in h['categories']:
+              print('REVIEW:',h['path'],h['line'],','.join(h['categories']),h['text'][:160])
+          PY
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '12.22.12'
+      - name: Install historical dependencies without lifecycle scripts
+        run: |
+          npm install -g npm@8.19.4 --ignore-scripts --no-audit --no-fund
+          npm install --before=2019-07-02T00:00:00Z --ignore-scripts --legacy-peer-deps --no-audit --no-fund --package-lock=true
+          npm ls --all --json > "$RUNNER_TEMP/security/dependency-tree.json" || true
+      - name: Report known dependency vulnerabilities
+        shell: bash
+        run: |
+          set +e
+          npm audit --json > "$RUNNER_TEMP/security/npm-audit.json"
+          status=$?
+          echo "npm audit exit code: $status"
+          node -e 'const a=require(process.env.RUNNER_TEMP+"/security/npm-audit.json"); console.log("AUDIT SUMMARY:", JSON.stringify(a.metadata||a.error||{}));'
+          exit 0
+      - name: Install antivirus and update signatures
+        id: clamsetup
+        continue-on-error: true
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y clamav
+          sudo freshclam --stdout
+      - name: Antivirus scan source and installed packages without executing game
+        if: steps.clamsetup.outcome == 'success'
+        shell: bash
+        run: |
+          set +e
+          clamscan --recursive --infected --exclude-dir='^\.git$' --log="$RUNNER_TEMP/security/clamav.log" .
+          status=$?
+          echo "CLAMAV EXIT: $status"
+          exit "$status"
+      - name: Report antivirus availability
+        if: always()
+        run: echo "Antivirus setup outcome - ${{ steps.clamsetup.outcome }}" | tee "$RUNNER_TEMP/security/antivirus-status.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: original-security-reports
+          path: ${{ runner.temp }}/security/
