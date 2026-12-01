@@ -142,6 +142,33 @@ jobs:
             }
           })().catch(e=>{console.error(e);process.exitCode=1});
           JS
+      - name: Check production dependency vulnerabilities separately
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/candidate"
+          npm audit --omit=dev --json > "$RUNNER_TEMP/npm-audit-production.json" || true
+          node -e 'const a=require(process.env.RUNNER_TEMP+"/npm-audit-production.json");console.log("PRODUCTION AUDIT", JSON.stringify(a.metadata||a.error||{}));for(const [name,v] of Object.entries(a.vulnerabilities||{}))console.log(name,v.severity,JSON.stringify(v.fixAvailable));'
+      - name: Verify actual local Docker packaging and persistence
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/candidate"
+          trap 'docker compose -p pixel-district-ci logs --tail 60; docker compose -p pixel-district-ci down -v' EXIT
+          docker compose -p pixel-district-ci up --build -d
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:8060/ > /dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8060/ > /dev/null
+          curl -fsS -H 'Content-Type: application/json' -d '{"name":"PD_Docker","pass":"test-local-only-123"}' http://127.0.0.1:8060/api/register > "$RUNNER_TEMP/docker-user.json"
+          node -e 'const a=require(process.env.RUNNER_TEMP+"/docker-user.json");if(!a.token||!a.user)process.exit(1)'
+          docker compose -p pixel-district-ci restart hotel
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:8060/ > /dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS -H 'Content-Type: application/json' -d '{"name":"PD_Docker","pass":"test-local-only-123"}' http://127.0.0.1:8060/api/login > "$RUNNER_TEMP/docker-login.json"
+          node -e 'const a=require(process.env.RUNNER_TEMP+"/docker-login.json");if(a.user?.name!=="PD_Docker")process.exit(1)'
+          echo 'PASS: Docker package, local HTTP, registration, login after restart'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -150,3 +177,4 @@ jobs:
             ${{ runner.temp }}/hotel-*.png
             ${{ runner.temp }}/hotel-server.log
             ${{ runner.temp }}/npm-audit.json
+            ${{ runner.temp }}/npm-audit-production.json
