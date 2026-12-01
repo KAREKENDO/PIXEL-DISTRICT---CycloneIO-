@@ -40,16 +40,21 @@ jobs:
             sleep 2
           done
           cd packages/storage
-          npm exec --yes --package=prisma@1.31.0 -- prisma deploy --force
+          npm exec --yes --package=prisma@1.31.0 -- prisma deploy --force --no-generate
+      - name: Preserve original Node runtime path
+        run: echo "CYCLONE_NODE_PATH=$(dirname $(command -v node))" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '16.20.2'
       - name: Install browser test tools separately
         run: npm install --prefix "$RUNNER_TEMP/cyclone-browser" --ignore-scripts --no-audit --no-fund --package-lock=false playwright-core@1.38.1
       - name: Run unmodified server and R63B client
         shell: bash
         run: |
           set -euo pipefail
-          (cd packages/server && npm run dev) > "$RUNNER_TEMP/original-server.log" 2>&1 &
+          (export PATH="$CYCLONE_NODE_PATH:$PATH"; cd packages/server && npm run dev) > "$RUNNER_TEMP/original-server.log" 2>&1 &
           server=$!
-          (cd packages/ui/R63B && npm run dev) > "$RUNNER_TEMP/original-client.log" 2>&1 &
+          (export PATH="$CYCLONE_NODE_PATH:$PATH"; cd packages/ui/R63B && npm run dev) > "$RUNNER_TEMP/original-client.log" 2>&1 &
           client=$!
           trap 'kill "$server" "$client" 2>/dev/null || true; echo "=== SERVER ==="; tail -80 "$RUNNER_TEMP/original-server.log"; echo "=== CLIENT ==="; tail -80 "$RUNNER_TEMP/original-client.log"' EXIT
           for i in $(seq 1 60); do
